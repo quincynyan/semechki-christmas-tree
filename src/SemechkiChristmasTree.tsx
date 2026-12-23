@@ -12,6 +12,24 @@ import "./App.css";
 import { hasOrnamentCollision, isInsideTree } from "./lib/tree";
 import { getBaubleImageNumber, getBaublePosition } from "./lib/bauble";
 
+const BACKGROUND_SNOW = Array.from({ length: 72 }, (_, i) => ({
+	x: `${(i * 43 + 13) % 100}%`,
+	size: `${8 + ((i * 7) % 5)}px`,
+	opacity: 0.45 + ((i * 13) % 40) / 100,
+	duration: `${18 + ((i * 11) % 11)}s`,
+	delay: `${-((i * 7) % 28)}s`,
+	drift: `${((i * 17) % 101) - 50}px`
+}));
+
+const FOREGROUND_SNOW = Array.from({ length: 175 }, (_, i) => ({
+	x: `${(i * 29 + 7) % 100}%`,
+	size: `${2 + ((i * 3) % 3)}px`,
+	opacity: 0.55 + ((i * 11) % 35) / 100,
+	duration: `${8 + ((i * 5) % 9)}s`,
+	delay: `${-((i * 3) % 16)}s`,
+	drift: `${((i * 19) % 71) - 35}px`
+}));
+
 type WishDialogProps = {
 	open: boolean;
 	onClose: () => void;
@@ -703,7 +721,44 @@ function SemechkiChristmasTree() {
 			className={`christmas-page${revealed ? " is-revealed" : ""}${modalOpen ? " has-open-dialog" : ""}`}
 		>
 			<div className="aurora" aria-hidden="true" />
-			<div className="snow" aria-hidden="true" />
+			<div className="snow snow-background" aria-hidden="true">
+				{BACKGROUND_SNOW.slice(0, revealed ? 48 : 24).map(
+					(flake, i) => (
+						<span
+							key={i}
+							style={
+								{
+									"--snow-x": flake.x,
+									"--snow-size": flake.size,
+									"--snow-opacity": flake.opacity,
+									"--snow-duration": flake.duration,
+									"--snow-delay": flake.delay,
+									"--snow-drift": flake.drift
+								} as React.CSSProperties
+							}
+						/>
+					)
+				)}
+			</div>
+			<div className="snow snow-foreground" aria-hidden="true">
+				{FOREGROUND_SNOW.slice(0, revealed ? 110 : 65).map(
+					(flake, i) => (
+						<span
+							key={i}
+							style={
+								{
+									"--snow-x": flake.x,
+									"--snow-size": flake.size,
+									"--snow-opacity": flake.opacity,
+									"--snow-duration": flake.duration,
+									"--snow-delay": flake.delay,
+									"--snow-drift": flake.drift
+								} as React.CSSProperties
+							}
+						/>
+					)
+				)}
+			</div>
 
 			<header className="topbar">
 				<button
@@ -842,7 +897,28 @@ function SemechkiChristmasTree() {
 			<Archive ornaments={ornaments} revealed={revealed} />
 
 			<footer>
-				<p>Made for Семечки · Christmas 2026</p>
+				<p className="footer-credit">
+					Made with{" "}
+					<span className="footer-heart" aria-label="love">
+						❤️
+					</span>{" "}
+					by{" "}
+					<a
+						href="https://github.com/quincynyan"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						Quincy Nyan
+					</a>{" "}
+					on{" "}
+					<a
+						href="https://github.com/quincynyan/semechki-christmas-tree"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						GitHub
+					</a>
+				</p>
 				<p>
 					Tree and present art by{" "}
 					<a

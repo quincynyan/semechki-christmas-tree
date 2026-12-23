@@ -80,28 +80,55 @@
 }
 
 .snow {
-	position: absolute;
+	position: fixed;
 	inset: 0;
-	z-index: 4;
+	overflow: hidden;
 	pointer-events: none;
-	opacity: 0.16;
-	background-image:
-		radial-gradient(
-			circle,
-			rgba(255, 255, 255, 0.9) 0 1px,
-			transparent 1.5px
-		),
-		radial-gradient(
-			circle,
-			rgba(205, 237, 255, 0.7) 0 1px,
-			transparent 1.5px
-		);
-	background-size:
-		83px 97px,
-		151px 137px;
-	background-position:
-		11px 17px,
-		47px 59px;
+}
+
+.snow-background {
+	z-index: 4;
+	opacity: 0.85;
+}
+
+.snow-foreground {
+	z-index: 6;
+	opacity: 1;
+}
+
+.snow span {
+	position: absolute;
+	top: -12px;
+	left: var(--snow-x);
+	display: block;
+	border-radius: 50%;
+	background: #eaf7ff;
+	animation: snowfall var(--snow-duration) linear var(--snow-delay) infinite;
+	will-change: transform;
+}
+
+.snow-background span {
+	width: var(--snow-size);
+	height: var(--snow-size);
+	opacity: var(--snow-opacity);
+	filter: blur(0.6px);
+	box-shadow: 0 0 5px rgba(220, 244, 255, 0.35);
+}
+
+.snow-foreground span {
+	width: var(--snow-size);
+	height: var(--snow-size);
+	opacity: var(--snow-opacity);
+	box-shadow: 0 0 3px rgba(220, 244, 255, 0.55);
+}
+
+@keyframes snowfall {
+	from {
+		transform: translate3d(0, -12px, 0);
+	}
+	to {
+		transform: translate3d(var(--snow-drift), 110vh, 0);
+	}
 }
 
 .topbar {
@@ -1397,5 +1424,59 @@ footer a {
 	footer {
 		gap: 4px;
 		padding-block: 6px 8px;
+	}
+}
+
+.footer-credit a {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: rgba(190, 220, 255, 0.45);
+	text-underline-offset: 3px;
+	transition:
+		color 160ms ease,
+		text-decoration-color 160ms ease;
+}
+
+.footer-credit a:hover {
+	color: #fff;
+	text-decoration-color: currentColor;
+}
+
+.footer-heart {
+	display: inline-block;
+	transform-origin: center;
+	animation: footer-heartbeat 1.8s ease-in-out infinite;
+}
+
+@keyframes footer-heartbeat {
+	0%,
+	45%,
+	100% {
+		transform: scale(1);
+	}
+	10% {
+		transform: scale(1.2);
+	}
+	20% {
+		transform: scale(1);
+	}
+	30% {
+		transform: scale(1.12);
+	}
+	40% {
+		transform: scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.footer-heart {
+		animation: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.snow span {
+		animation: none;
+		display: none;
 	}
 }
