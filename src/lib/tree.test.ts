@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isInsideTree } from "./tree";
+import {
+	hasOrnamentCollision,
+	isInsideTree,
+	MIN_ORNAMENT_SEPARATION,
+	TREE_LOGICAL_HEIGHT,
+	TREE_LOGICAL_WIDTH
+} from "./tree";
 
 describe("tree placement validation", () => {
 	it("accepts the centre of the tree", () => {
@@ -40,5 +46,45 @@ describe("tree placement validation", () => {
 		expect(isInsideTree(0.5, Number.NaN)).toBe(false);
 		expect(isInsideTree(Infinity, 0.5)).toBe(false);
 		expect(isInsideTree(0.5, -Infinity)).toBe(false);
+	});
+
+	it("rejects overlapping ornament footprints", () => {
+		expect(
+			hasOrnamentCollision(0.52, 0.5, [
+				{ position_x: 0.5, position_y: 0.5 }
+			])
+		).toBe(true);
+	});
+
+	it("accepts ornaments at the minimum logical separation", () => {
+		expect(
+			hasOrnamentCollision(
+				0.5 + MIN_ORNAMENT_SEPARATION / TREE_LOGICAL_WIDTH,
+				0.5,
+				[{ position_x: 0.5, position_y: 0.5 }]
+			)
+		).toBe(false);
+	});
+
+	it("measures normalized positions in the tree artwork's aspect ratio", () => {
+		const existing = [{ position_x: 0.5, position_y: 0.5 }];
+
+		expect(hasOrnamentCollision(0.6, 0.5, existing)).toBe(true);
+		expect(hasOrnamentCollision(0.5, 0.6, existing)).toBe(false);
+		expect(TREE_LOGICAL_HEIGHT / TREE_LOGICAL_WIDTH).toBe(1.5);
+	});
+
+	it("keeps tree-boundary positions valid while rejecting points beyond it", () => {
+		const y = 0.5;
+		const halfWidth = 0.1 + ((y - 0.08) / 0.83) * 0.39;
+		const edgeX = 0.5 - halfWidth;
+
+		expect(isInsideTree(edgeX, y)).toBe(true);
+		expect(isInsideTree(edgeX - 0.001, y)).toBe(false);
+		expect(
+			hasOrnamentCollision(edgeX, y, [
+				{ position_x: 0.5, position_y: 0.5 }
+			])
+		).toBe(false);
 	});
 });

@@ -4,7 +4,7 @@ export type Ornament = {
 	sprite_row: number;
 	position_x: number;
 	position_y: number;
-	author?: string | null;
+	author: string;
 	message?: string | null;
 	created_at?: string;
 };

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { submitWish } from "./lib/api";
 import { useTree } from "./hooks/useTree";
 import {
@@ -9,7 +9,7 @@ import {
 } from "./lib/date";
 import type { Ornament } from "./types";
 import "./App.css";
-import { isInsideTree } from "./lib/tree";
+import { hasOrnamentCollision, isInsideTree } from "./lib/tree";
 import { getBaubleImageNumber, getBaublePosition } from "./lib/bauble";
 
 type WishDialogProps = {
@@ -17,6 +17,7 @@ type WishDialogProps = {
 	onClose: () => void;
 	onSubmitted: () => Promise<boolean>;
 	submissionsOpen: boolean;
+	ornaments: Ornament[];
 };
 
 const BAUBLE_CHOICES = Array.from({ length: 8 }, (_, index) =>
@@ -48,8 +49,10 @@ const FRONT_PRESENT_THRESHOLD_PERCENT = 10;
 
 function isForegroundPresent(present: (typeof PRESENTS)[number]) {
 	const horizontalCenter = present.left + present.size / 2;
-	return Math.abs(horizontalCenter - TREE_CENTER_PERCENT) <=
-		FRONT_PRESENT_THRESHOLD_PERCENT;
+	return (
+		Math.abs(horizontalCenter - TREE_CENTER_PERCENT) <=
+		FRONT_PRESENT_THRESHOLD_PERCENT
+	);
 }
 
 function BaubleSprite({
@@ -67,6 +70,7 @@ function BaubleSprite({
 			src={`/assets/baubles/bauble${getBaubleImageNumber(col, row)}.png`}
 			alt=""
 			aria-hidden="true"
+			draggable={false}
 		/>
 	);
 }
@@ -161,7 +165,8 @@ function WishDialog({
 	open,
 	onClose,
 	onSubmitted,
-	submissionsOpen
+	submissionsOpen,
+	ornaments
 }: WishDialogProps) {
 	const [step, setStep] = useState<1 | 2>(1);
 	const [displayName, setDisplayName] = useState("");
@@ -174,19 +179,52 @@ function WishDialog({
 	const [status, setStatus] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [saved, setSaved] = useState(false);
+	const [refreshingPlacement, setRefreshingPlacement] = useState(false);
+	const [placementRefreshError, setPlacementRefreshError] = useState(false);
+	const dialogRef = useRef<HTMLDialogElement>(null);
+	const onCloseRef = useRef(onClose);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
+		onCloseRef.current = onClose;
+	}, [onClose]);
+
+	useLayoutEffect(() => {
 		if (!open) return;
-		const dialog =
-			document.querySelector<HTMLDialogElement>("#wish-dialog");
-		dialog?.showModal();
+		const dialog = dialogRef.current;
+		if (!dialog) return;
+		if (!dialog.open) dialog.showModal();
 		const onCancel = (event: Event) => {
 			event.preventDefault();
-			onClose();
+			onCloseRef.current();
 		};
-		dialog?.addEventListener("cancel", onCancel);
-		return () => dialog?.removeEventListener("cancel", onCancel);
-	}, [open, onClose]);
+		dialog.addEventListener("cancel", onCancel);
+		return () => {
+			dialog.removeEventListener("cancel", onCancel);
+			if (dialog.open) dialog.close();
+		};
+	}, [open]);
+
+	useEffect(() => {
+		if (!open || step !== 2) return;
+
+		let active = true;
+		void onSubmitted().then(
+			(success) => {
+				if (!active) return;
+				setRefreshingPlacement(false);
+				setPlacementRefreshError(!success);
+			},
+			() => {
+				if (!active) return;
+				setRefreshingPlacement(false);
+				setPlacementRefreshError(true);
+			}
+		);
+
+		return () => {
+			active = false;
+		};
+	}, [open, step, onSubmitted]);
 
 	const submit = async () => {
 		setError("");
@@ -202,6 +240,13 @@ function WishDialog({
 		}
 		if (!position) {
 			setError("Choose a spot on the tree.");
+			return;
+		}
+		if (hasOrnamentCollision(position.x, position.y, ornaments)) {
+			setPosition(null);
+			setError(
+				"That spot is too close to another bauble. Choose a different spot."
+			);
 			return;
 		}
 
@@ -243,18 +288,47 @@ function WishDialog({
 		}
 	};
 
+	const choosePosition = (x: number, y: number) => {
+		if (refreshingPlacement || placementRefreshError) return;
+		if (!isInsideTree(x, y)) {
+			setPosition(null);
+			setError("That spot is outside the tree.");
+			return;
+		}
+		if (hasOrnamentCollision(x, y, ornaments)) {
+			setPosition(null);
+			setError(
+				"That spot is too close to another bauble. Choose a different spot."
+			);
+			return;
+		}
+
+		setPosition({ x, y });
+		setError("");
+	};
+
 	if (!open) return null;
 
 	return (
 		<dialog
 			id="wish-dialog"
+			ref={dialogRef}
 			className="wish-dialog"
 			aria-labelledby="wish-title"
+			aria-modal="true"
+			onKeyDown={(event) => {
+				if (event.key === "Escape") {
+					event.preventDefault();
+					onCloseRef.current();
+				}
+			}}
+			onClick={(event) => {
+				if (event.target === event.currentTarget) onClose();
+			}}
 		>
 			<div className="dialog-shell">
 				<header className="dialog-header">
 					<div>
-						<p className="eyebrow">Семечки time capsule</p>
 						<h2 id="wish-title">
 							{step === 1 ? "Write a wish" : "Hang your ornament"}
 						</h2>
@@ -308,19 +382,21 @@ function WishDialog({
 										selectedBauble.col === bauble.col &&
 										selectedBauble.row === bauble.row;
 									return (
-									<button
-										key={imageNumber}
-										type="button"
-										className={`bauble-choice ${isSelected ? "selected" : ""}`}
-										onClick={() => setSelectedBauble(bauble)}
-										aria-label={`Bauble ${imageNumber}`}
-										aria-pressed={isSelected}
-									>
-										<BaubleSprite
-											col={bauble.col}
-											row={bauble.row}
-										/>
-									</button>
+										<button
+											key={imageNumber}
+											type="button"
+											className={`bauble-choice ${isSelected ? "selected" : ""}`}
+											onClick={() =>
+												setSelectedBauble(bauble)
+											}
+											aria-label={`Bauble ${imageNumber}`}
+											aria-pressed={isSelected}
+										>
+											<BaubleSprite
+												col={bauble.col}
+												row={bauble.row}
+											/>
+										</button>
 									);
 								})}
 							</div>
@@ -355,6 +431,8 @@ function WishDialog({
 										);
 										return;
 									}
+									setRefreshingPlacement(true);
+									setPlacementRefreshError(false);
 									setStep(2);
 								}}
 								disabled={!submissionsOpen}
@@ -370,6 +448,9 @@ function WishDialog({
 						</p>
 						<div
 							className="placement-tree"
+							aria-disabled={
+								refreshingPlacement || placementRefreshError
+							}
 							onClick={(event) => {
 								const rect =
 									event.currentTarget.getBoundingClientRect();
@@ -377,12 +458,7 @@ function WishDialog({
 									(event.clientX - rect.left) / rect.width;
 								const y =
 									(event.clientY - rect.top) / rect.height;
-								if (isInsideTree(x, y)) {
-									setPosition({ x, y });
-									setError("");
-								} else {
-									setError("That spot is outside the tree.");
-								}
+								choosePosition(x, y);
 							}}
 							role="button"
 							tabIndex={0}
@@ -393,16 +469,19 @@ function WishDialog({
 									event.key === " "
 								) {
 									event.preventDefault();
-									setPosition(
-										(current) =>
-											current ?? { x: 0.5, y: 0.5 }
-									);
+									choosePosition(0.5, 0.5);
 								}
 							}}
 						>
 							<TreeLayer col={1} />
 							<TreeLayer col={2} />
 							<TreeLayer col={5} />
+							{ornaments.map((ornament) => (
+								<PlacementOrnament
+									key={ornament.id}
+									ornament={ornament}
+								/>
+							))}
 							{position && (
 								<span
 									className="placement-preview"
@@ -418,6 +497,17 @@ function WishDialog({
 								</span>
 							)}
 						</div>
+						{refreshingPlacement && (
+							<p className="placement-help" role="status">
+								Refreshing shared ornaments…
+							</p>
+						)}
+						{placementRefreshError && (
+							<p className="form-error" role="alert">
+								Could not refresh the shared tree. Close and
+								reopen this dialog to try again.
+							</p>
+						)}
 						{error && (
 							<p className="form-error" role="alert">
 								{error}
@@ -428,9 +518,7 @@ function WishDialog({
 							<button
 								className="secondary-button"
 								type="button"
-								onClick={() =>
-									saved ? onClose() : setStep(1)
-								}
+								onClick={() => (saved ? onClose() : setStep(1))}
 							>
 								{saved ? "Close" : "Back"}
 							</button>
@@ -438,7 +526,13 @@ function WishDialog({
 								className="primary-button"
 								type="button"
 								onClick={submit}
-								disabled={loading || !position || saved}
+								disabled={
+									loading ||
+									refreshingPlacement ||
+									placementRefreshError ||
+									!position ||
+									saved
+								}
 							>
 								{loading
 									? "Hanging…"
@@ -456,13 +550,14 @@ function WishDialog({
 
 function Ornament({
 	ornament,
-	revealed,
 	onOpen
 }: {
 	ornament: Ornament;
-	revealed: boolean;
 	onOpen: (ornament: Ornament) => void;
 }) {
+	const tooltipId = `ornament-tooltip-${ornament.id}`;
+	const authorLabel = ornament.author;
+
 	return (
 		<button
 			type="button"
@@ -473,16 +568,52 @@ function Ornament({
 			}}
 			onClick={() => onOpen(ornament)}
 			aria-label={
-				revealed && ornament.author && ornament.message
-					? `Open wish from ${ornament.author}`
+				authorLabel
+					? `Open wish from ${authorLabel}`
 					: "Mystery Christmas ornament"
 			}
+			aria-describedby={authorLabel ? tooltipId : undefined}
 		>
-			<BaubleSprite
-				col={ornament.sprite_col}
-				row={ornament.sprite_row}
-			/>
+			<BaubleSprite col={ornament.sprite_col} row={ornament.sprite_row} />
+			{authorLabel && (
+				<span
+					className="ornament-tooltip"
+					id={tooltipId}
+					role="tooltip"
+				>
+					{authorLabel}
+				</span>
+			)}
 		</button>
+	);
+}
+
+function PlacementOrnament({ ornament }: { ornament: Ornament }) {
+	const tooltipId = `placement-tooltip-${ornament.id}`;
+
+	return (
+		<span
+			className="ornament placement-ornament"
+			role="img"
+			tabIndex={0}
+			style={{
+				left: `${ornament.position_x * 100}%`,
+				top: `${ornament.position_y * 100}%`
+			}}
+			aria-label={`Existing bauble from ${ornament.author}`}
+			aria-describedby={tooltipId}
+			onKeyDown={(event) => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					event.stopPropagation();
+				}
+			}}
+		>
+			<BaubleSprite col={ornament.sprite_col} row={ornament.sprite_row} />
+			<span className="ornament-tooltip" id={tooltipId} role="tooltip">
+				{ornament.author}
+			</span>
+		</span>
 	);
 }
 
@@ -496,7 +627,15 @@ function Archive({
 	if (!revealed) return null;
 	if (ornaments.length === 0)
 		return (
-			<p className="archive-empty">No wishes are in the archive yet.</p>
+			<section className="archive" aria-labelledby="archive-title">
+				<header className="archive-header">
+					<p className="eyebrow">Christmas archive</p>
+					<h2 id="archive-title">Everyone's wishes</h2>
+				</header>
+				<p className="archive-empty">
+					No wishes are in the archive yet.
+				</p>
+			</section>
 		);
 	return (
 		<section className="archive" aria-labelledby="archive-title">
@@ -535,23 +674,38 @@ function SemechkiChristmasTree() {
 	} = useTree();
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [openedId, setOpenedId] = useState<string | null>(null);
+	const revealDialogRef = useRef<HTMLDialogElement>(null);
 	const opened = openedId
-		? ornaments.find((ornament) => ornament.id === openedId) ?? null
+		? (ornaments.find((ornament) => ornament.id === openedId) ?? null)
 		: null;
+	const hasOpenedOrnament = opened !== null;
 	const ornamentCount = useMemo(() => ornaments.length, [ornaments]);
+	const modalOpen = dialogOpen || hasOpenedOrnament;
+
+	useLayoutEffect(() => {
+		const dialog = revealDialogRef.current;
+		if (!hasOpenedOrnament || !dialog) return;
+		const previouslyFocused = document.activeElement;
+		if (!dialog.open) dialog.showModal();
+		return () => {
+			if (dialog?.open) dialog.close();
+			if (
+				previouslyFocused instanceof HTMLElement &&
+				previouslyFocused.isConnected
+			) {
+				previouslyFocused.focus();
+			}
+		};
+	}, [hasOpenedOrnament]);
 
 	return (
-		<main className="christmas-page">
+		<main
+			className={`christmas-page${revealed ? " is-revealed" : ""}${modalOpen ? " has-open-dialog" : ""}`}
+		>
 			<div className="aurora" aria-hidden="true" />
 			<div className="snow" aria-hidden="true" />
 
 			<header className="topbar">
-				<div className="brand">
-					<span className="brand-mark" aria-hidden="true">
-						✦
-					</span>
-					<span>СЕМЕЧКИ</span>
-				</div>
 				<button
 					className="archive-link"
 					type="button"
@@ -567,31 +721,13 @@ function SemechkiChristmasTree() {
 			</header>
 
 			<section className="hero-section">
-				<div className="title-block">
-					<p className="eyebrow">A Christmas time capsule</p>
-					<h1>
-						Semechki
-						<br />
-						Christmas Tree
-					</h1>
-				</div>
-
-				<div className="countdown-wrap">
-					<p>
-						{revealed
-							? "The wishes are open"
-							: "Until Christmas morning"}
-					</p>
-					{revealed ? (
-						<div className="revealed-label">
-							<span>✦</span> Merry Christmas <span>✦</span>
-						</div>
-					) : (
-						<Countdown
-							revealAt={revealAt ?? REVEAL_ISO}
-							serverOffset={serverOffset}
-						/>
-					)}
+				<div className="title-section">
+					<div className="title-block">
+						<h1>
+							<span>Семечки</span>
+							<span className="title-latin">X-Mas Tree</span>
+						</h1>
+					</div>
 				</div>
 
 				<div
@@ -600,7 +736,10 @@ function SemechkiChristmasTree() {
 				>
 					<div className="tree-composition">
 						<div className="tree-wrap">
-							<div className="presents-under-tree" aria-hidden="true">
+							<div
+								className="presents-under-tree"
+								aria-hidden="true"
+							>
 								{PRESENTS.map((present, index) =>
 									isForegroundPresent(present) ? null : (
 										<PresentSprite
@@ -615,7 +754,10 @@ function SemechkiChristmasTree() {
 								<TreeLayer col={2} />
 								<TreeLayer col={5} />
 							</div>
-							<div className="presents-in-front" aria-hidden="true">
+							<div
+								className="presents-in-front"
+								aria-hidden="true"
+							>
 								{PRESENTS.map((present, index) =>
 									isForegroundPresent(present) ? (
 										<PresentSprite
@@ -630,7 +772,6 @@ function SemechkiChristmasTree() {
 									<Ornament
 										key={ornament.id}
 										ornament={ornament}
-										revealed={revealed}
 										onOpen={(selected) =>
 											setOpenedId(selected.id)
 										}
@@ -646,35 +787,55 @@ function SemechkiChristmasTree() {
 					</div>
 				</div>
 
+				<div className="action-section">
+					<div className="countdown-wrap">
+						<p>
+							{revealed
+								? "The wishes are open"
+								: "Until Christmas morning"}
+						</p>
+						{revealed ? (
+							<div className="revealed-label">
+								<span>✦</span> Merry Christmas <span>✦</span>
+							</div>
+						) : (
+							<Countdown
+								revealAt={revealAt ?? REVEAL_ISO}
+								serverOffset={serverOffset}
+							/>
+						)}
+					</div>
+
+					{!revealed && (
+						<button
+							className="add-wish-button"
+							type="button"
+							onClick={() => setDialogOpen(true)}
+							disabled={!submissionsOpen}
+						>
+							<span aria-hidden="true">✦</span>
+							Add your wish
+						</button>
+					)}
+					{revealed && (
+						<button
+							className="add-wish-button"
+							type="button"
+							onClick={() =>
+								document
+									.getElementById("archive-title")
+									?.scrollIntoView({ behavior: "smooth" })
+							}
+						>
+							Read the wishes
+						</button>
+					)}
+				</div>
+
 				{error && (
 					<p className="connection-error" role="status">
 						{error}
 					</p>
-				)}
-
-				{!revealed && (
-					<button
-						className="add-wish-button"
-						type="button"
-						onClick={() => setDialogOpen(true)}
-						disabled={!submissionsOpen}
-					>
-						<span aria-hidden="true">✦</span>
-						Add your wish
-					</button>
-				)}
-				{revealed && (
-					<button
-						className="add-wish-button"
-						type="button"
-						onClick={() =>
-							document
-								.getElementById("archive-title")
-								?.scrollIntoView({ behavior: "smooth" })
-						}
-					>
-						Read the wishes
-					</button>
 				)}
 			</section>
 
@@ -708,14 +869,30 @@ function SemechkiChristmasTree() {
 					onClose={() => setDialogOpen(false)}
 					onSubmitted={refresh}
 					submissionsOpen={submissionsOpen}
+					ornaments={ornaments}
 				/>
 			)}
 
 			{opened && (
 				<dialog
-					open
+					ref={revealDialogRef}
 					className="wish-dialog reveal-dialog"
-					onCancel={() => setOpenedId(null)}
+					aria-modal="true"
+					onKeyDown={(event) => {
+						if (event.key === "Escape") {
+							event.preventDefault();
+							setOpenedId(null);
+						}
+					}}
+					onCancel={(event) => {
+						event.preventDefault();
+						setOpenedId(null);
+					}}
+					onClick={(event) => {
+						if (event.target === event.currentTarget) {
+							setOpenedId(null);
+						}
+					}}
 				>
 					<div className="dialog-shell">
 						<header className="dialog-header">
@@ -744,10 +921,13 @@ function SemechkiChristmasTree() {
 									<p>{opened.message ?? ""}</p>
 								</>
 							) : (
-								<p>
-									This ornament's wish will be revealed on
-									Christmas morning.
-								</p>
+								<div className="tsundere-message">
+									<h2>No peeking! Naughty!</h2>
+									<p>
+										It's not like I want you reading this
+										before Christmas, baka!
+									</p>
+								</div>
 							)}
 						</div>
 					</div>
